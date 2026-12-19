@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Software factory</title>
+<style>
+  :root { --bg:#f4f4f4; --card:#fff; --line:#e0e0e0; --text:#161616; --muted:#6f6f6f;
+          --success:#198038; --success-bg:#defbe6; --chg:#b28600; --chg-bg:#fcf4d6; --human:#da1e28; --human-bg:#fff1f1; --accent:#0f62fe; }
+  * { box-sizing:border-box }
+  body { margin:0; background:var(--bg); color:var(--text); font:14px/1.4 system-ui, sans-serif }
+  header { padding:16px 24px; background:#161616; color:#fff; display:flex; gap:16px; align-items:baseline }
+  header h1 { margin:0; font-size:18px; font-weight:600 }
+  #status { margin-left:auto; font-size:12px; color:#c6c6c6 }
+  #flow { padding:12px 24px 0; color:var(--muted); font-size:12px }
+  #board { display:grid; grid-template-columns:repeat(6, minmax(180px, 1fr)); gap:12px; padding:12px 24px 24px; overflow-x:auto; align-items:start }
+  .col { background:#ececec; border-radius:8px; padding:8px; min-height:140px }
+  .col h2 { margin:4px 6px 10px; font-size:12px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); display:flex; justify-content:space-between }
+  .col.human { background:var(--human-bg); outline:1px solid #ffd7d9 }
+  .col.human h2 { color:var(--human) }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:6px; padding:10px; margin-bottom:8px; cursor:pointer }
+  .card:hover { border-color:var(--accent) }
+  .card.human { border:2px solid var(--human); box-shadow:0 0 0 3px #ffd7d9 }
+  .card .id { font-weight:600; font-size:13px }
+  .card .title { color:var(--muted); font-size:12px; margin:2px 0 6px; overflow-wrap:anywhere }
+  .card .hint { margin-top:8px; font-size:11px; color:var(--human); font-weight:600; overflow-wrap:anywhere }
+  .rounds { display:grid; gap:4px }
+  .round { display:flex; gap:4px; align-items:center }
+  .round .n { width:18px; font-size:11px; color:var(--muted) }
+  .chip { flex:1; text-align:center; font-size:10px; padding:2px 6px; border-radius:10px; border:1px dashed #bbb; color:var(--muted); background:transparent }
+  .chip.PASS { border:1px solid var(--success); color:var(--success); background:var(--success-bg) }
+  .chip.CHANGES { border:1px solid var(--chg); color:var(--chg); background:var(--chg-bg) }
+  .empty { color:var(--muted); text-align:center; padding:60px 24px }
+  #modal { position:fixed; inset:0; background:rgba(0,0,0,.45); display:none; align-items:center; justify-content:center; padding:24px }
+  #modal.open { display:flex }
+  #panel { background:#fff; border-radius:8px; width:min(900px,100%); max-height:100%; display:flex; flex-direction:column }
+  #panel header { background:none; color:var(--text); border-bottom:1px solid var(--line); padding:12px 16px }
+  #panel header h2 { margin:0; font-size:15px }
+  #close { margin-left:auto; border:0; background:none; font-size:20px; cursor:pointer; line-height:1 }
+  #tabs { display:flex; flex-wrap:wrap; gap:4px; padding:8px 16px; border-bottom:1px solid var(--line) }
+  #tabs button { border:1px solid var(--line); background:#fff; border-radius:4px; padding:3px 8px; font-size:12px; cursor:pointer }
+  #tabs button.on { background:var(--accent); border-color:var(--accent); color:#fff }
+  #file { padding:16px 20px; overflow:auto; overflow-wrap:anywhere; line-height:1.55 }
+  .md > :first-child { margin-top:0 }
+  .md h1, .md h2, .md h3, .md h4 { margin:1.2em 0 .4em; line-height:1.25 }
+  .md h1 { font-size:20px } .md h2 { font-size:17px; border-bottom:1px solid var(--line); padding-bottom:4px } .md h3 { font-size:15px } .md h4 { font-size:14px }
+  .md p, .md ul, .md ol, .md pre, .md table, .md blockquote { margin:.6em 0 }
+  .md ul, .md ol { padding-left:22px } .md li > ul, .md li > ol { margin:.2em 0 }
+  .md code { font:12px ui-monospace, monospace; background:#f0f0f0; border-radius:3px; padding:1px 4px }
+  .md pre { background:#f4f4f4; border:1px solid var(--line); border-radius:4px; padding:10px 12px; overflow:auto }
+  .md pre code { background:none; padding:0 }
+  .md blockquote { border-left:3px solid var(--line); padding-left:12px; color:var(--muted) }
+  .md table { border-collapse:collapse; font-size:13px }
+  .md th, .md td { border:1px solid var(--line); padding:4px 8px; text-align:left }
+  .md th { background:#f4f4f4 }
+  .md hr { border:0; border-top:1px solid var(--line); margin:1em 0 }
+  .md a { color:var(--accent) }
+</style>
+</head>
+<body>
+<header><h1>Software factory</h1><span id="status">connecting…</span></header>
+<div id="flow">spec-writer → builder → security · ux · ui · code → approver → merge, or needs-human</div>
+<main id="board"></main>
+<div id="modal"><div id="panel">
+  <header><h2 id="mtitle"></h2><button id="close" aria-label="Close">×</button></header>
+  <div id="tabs"></div><div id="file" class="md"></div>
+</div></div>
+<script>
+const COLS = [['spec','Spec'],['build','Build'],['review','Review'],['approve','Approve'],['merged','Merged'],['needs-human','Needs human']];
+const REVIEWERS = [['security','Security'],['ux','UX'],['ui','UI'],['code','Code']];
+const $ = s => document.querySelector(s);
+let last = '', jobs = [];
+
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+
+function roundRow(label, reviews) {
+  const row = el('div', 'round'); row.append(el('span', 'n', label));
+  for (const [key, name] of REVIEWERS) {
+    const v = reviews[key] || 'pending';
+    row.append(el('span', 'chip ' + v, name));
+  }
+  return row;
+}
+
+function roundRows(job) {
+  const past = job.past || [], cur = job.reviews || {};
+  const showCur = ['review','approve','merged','needs-human'].includes(job.stage) && Object.keys(cur).length;
+  const lastPast = showCur ? job.round - 1 : job.round;
+  const box = el('div', 'rounds');
+  past.forEach((r, i) => box.append(roundRow('R' + (lastPast - past.length + 1 + i), r)));
+  if (showCur) box.append(roundRow('R' + job.round, cur));
+  return box;
+}
+
+function card(job) {
+  const c = el('div', 'card' + (job.stage === 'needs-human' ? ' human' : ''));
+  c.tabIndex = 0;
+  c.append(el('div', 'id', job.id), el('div', 'title', job.title || ''), roundRows(job));
+  if (job.stage === 'needs-human') c.append(el('div', 'hint', 'Needs you: /factory approve ' + job.id));
+  c.onclick = () => openJob(job);
+  c.onkeydown = e => { if (e.key === 'Enter') openJob(job); };
+  return c;
+}
+
+function render() {
+  const board = $('#board'); board.replaceChildren();
+  if (!jobs.length) { board.style.display = 'block'; board.append(el('div', 'empty', 'No jobs yet. Run /factory <feature>.')); return; }
+  board.style.display = '';
+  for (const [stage, label] of COLS) {
+    const col = el('section', 'col' + (stage === 'needs-human' ? ' human' : ''));
+    const mine = jobs.filter(j => j.stage === stage);
+    const h = el('h2', null, label); h.append(el('span', null, mine.length || ''));
+    col.append(h, ...mine.map(card));
+    board.append(col);
+  }
+}
+
+async function poll() {
+  try {
+    const r = await fetch('board.json', { cache: 'no-store' });
+    if (!r.ok) throw new Error(r.status);
+    const text = await r.text();
+    if (text !== last) { last = text; jobs = JSON.parse(text).jobs || []; render(); }
+    $('#status').textContent = 'live · ' + new Date().toLocaleTimeString();
+  } catch (e) {
+    $('#status').textContent = 'cannot read board.json. Serve from factory/: python3 -m http.server';
+  }
+}
+
+// Small Markdown renderer: headings, lists, tables, code, quotes, bold/italic, links.
+// All text is HTML-escaped first, and only http(s) or relative links are allowed.
+const esc = s => s.replace(/[&<>"]/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[c]));
+
+function inline(s) {
+  const code = [];
+  s = esc(s).replace(/`([^`]+)`/g, (_, c) => (code.push(c), `\u0000${code.length - 1}\u0000`));
+  s = s.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+       .replace(/(^|[^*])\*([^*\s][^*]*?)\*/g, '$1<em>$2</em>')
+       .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+|(?![a-z][a-z0-9+.-]*:)[^)\s]+)\)/gi, '<a href="$2" target="_blank" rel="noopener">$1</a>');
+  return s.replace(/\u0000(\d+)\u0000/g, (_, i) => `<code>${code[i]}</code>`);
+}
+
+const LIST = /^\s*(?:[-*+]|\d+[.)])\s+/, TABLE_SEP = /^\s*\|?[\s:|-]*-[\s:|-]*\|[\s:|-]*$/;
+const indent = s => s.match(/^\s*/)[0].length;
+const cells = l => l.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map(c => c.trim());
+const isBlock = (l, next) => /^(```|#{1,6}\s|>)/.test(l) || LIST.test(l) || /^\s*([-*_])\1{2,}\s*$/.test(l) || (l.includes('|') && TABLE_SEP.test(next || ''));
+
+function md(src) {
+  const lines = src.replace(/\r/g, '').split('\n'), out = [];
+  let i = 0, m;
+  while (i < lines.length) {
+    const l = lines[i];
+    if (!l.trim()) { i++; continue; }
+    if (l.startsWith('```')) {
+      const buf = []; i++;
+      while (i < lines.length && !lines[i].startsWith('```')) buf.push(lines[i++]);
+      i++; out.push(`<pre><code>${esc(buf.join('\n'))}</code></pre>`);
+    } else if ((m = l.match(/^(#{1,6})\s+(.*)/))) {
+      out.push(`<h${m[1].length}>${inline(m[2])}</h${m[1].length}>`); i++;
+    } else if (/^\s*([-*_])\1{2,}\s*$/.test(l)) {
+      out.push('<hr>'); i++;
+    } else if (l.startsWith('>')) {
+      const buf = [];
+      while (i < lines.length && lines[i].startsWith('>')) buf.push(lines[i++].replace(/^>\s?/, ''));
+      out.push(`<blockquote>${md(buf.join('\n'))}</blockquote>`);
+    } else if (LIST.test(l)) {
+      const tag = /^\s*\d/.test(l) ? 'ol' : 'ul', items = [], base = indent(l);
+      while (i < lines.length && LIST.test(lines[i]) && indent(lines[i]) === base) {
+        const first = lines[i++].replace(LIST, ''), sub = [];
+        while (i < lines.length && lines[i].trim() && indent(lines[i]) > base) sub.push(lines[i++]);
+        const pad = sub.length ? Math.min(...sub.map(indent)) : 0;
+        items.push(`<li>${inline(first)}${sub.length ? md(sub.map(s => s.slice(pad)).join('\n')) : ''}</li>`);
+      }
+      out.push(`<${tag}>${items.join('')}</${tag}>`);
+    } else if (l.includes('|') && TABLE_SEP.test(lines[i + 1] || '')) {
+      const head = cells(l), rows = []; i += 2;
+      while (i < lines.length && lines[i].includes('|') && lines[i].trim()) rows.push(cells(lines[i++]));
+      out.push(`<table><thead><tr>${head.map(c => `<th>${inline(c)}</th>`).join('')}</tr></thead><tbody>${
+        rows.map(r => `<tr>${r.map(c => `<td>${inline(c)}</td>`).join('')}</tr>`).join('')}</tbody></table>`);
+    } else {
+      const buf = [];
+      while (i < lines.length && lines[i].trim() && (!buf.length || !isBlock(lines[i], lines[i + 1]))) buf.push(lines[i++]);
+      out.push(`<p>${inline(buf.join(' '))}</p>`);
+    }
+  }
+  return out.join('\n');
+}
+
+function filesFor(job) {
+  const f = ['spec.md', 'build.md', 'rework.md'];
+  for (let n = 1; n <= (job.round || 0); n++) for (const [k] of REVIEWERS) f.push(`round-${n}/review-${k}.md`);
+  f.push('decision.md');
+  return f;
+}
+
+async function openJob(job) {
+  $('#mtitle').textContent = job.id + ' · ' + job.stage;
+  $('#modal').classList.add('open');
+  const tabs = $('#tabs'); tabs.replaceChildren(); $('#file').textContent = 'Loading…';
+  let first = true;
+  for (const f of filesFor(job)) {
+    const r = await fetch(`jobs/${job.id}/${f}`, { cache: 'no-store' });
+    if (!r.ok) continue;
+    const text = await r.text();
+    const b = el('button', null, f.replace('round-', 'R').replace('/review-', ' ').replace('.md', ''));
+    b.onclick = () => { tabs.querySelectorAll('button').forEach(x => x.classList.remove('on')); b.classList.add('on'); $('#file').innerHTML = md(text); };
+    tabs.append(b);
+    if (first) { b.click(); first = false; }
+  }
+  if (first) $('#file').textContent = 'No files yet.';
+}
+
+$('#close').onclick = () => $('#modal').classList.remove('open');
+$('#modal').onclick = e => { if (e.target.id === 'modal') $('#modal').classList.remove('open'); };
+document.onkeydown = e => { if (e.key === 'Escape') $('#modal').classList.remove('open'); };
+poll(); setInterval(poll, 2000);
+</script>
+</body>
+</html>
