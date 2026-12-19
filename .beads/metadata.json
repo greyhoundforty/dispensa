@@ -1,0 +1,7 @@
+{
+  "database": "dolt",
+  "backend": "dolt",
+  "dolt_mode": "embedded",
+  "dolt_database": "dispensa",
+  "project_id": "3ba97f85-45ee-47dd-95da-fc10f16e15de"
+}

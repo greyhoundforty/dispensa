@@ -1,0 +1,27 @@
+.env
+data/
+__pycache__/
+.venv/
+.env
+.env.*
+!.env.example
+
+*.db
+*.db-*
+*.sqlite
+*.sqlite3
+*.sqlite*
+data/
+backups/
+
+.venv/
+__pycache__/
+.pytest_cache/
+node_modules/
+.DS_Store
+
+# Beads / Dolt files (added by bd init)
+.dolt/
+.beads-credential-key
+.beads/proxieddb/
+*.gate.lock*
