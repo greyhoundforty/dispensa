@@ -1,0 +1,13 @@
+services:
+  pantry:
+    build: .
+    ports:
+      - "127.0.0.1:8000:8000"
+    environment:
+      PANTRY_PASSWORD: ${PANTRY_PASSWORD:?Set PANTRY_PASSWORD in .env}
+      PANTRY_DB: /data/pantry.db
+    volumes:
+      - pantry_data:/data
+    restart: unless-stopped
+volumes:
+  pantry_data:

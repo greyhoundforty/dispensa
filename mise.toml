@@ -1,0 +1,31 @@
+[tools]
+python = "3.12"
+node = "22"
+"github:steveyegge/beads" = "latest"
+
+[env]
+_.python.venv = { path = ".venv", create = true }
+
+[tasks.setup]
+description = "Install local Python dependencies"
+run = "python3 -m pip install -r requirements.txt"
+
+[tasks.up]
+run = "docker compose up --build -d"
+[tasks.down]
+run = "docker compose stop"
+[tasks.logs]
+run = "docker compose logs -f pantry"
+[tasks.check]
+run = "python -m compileall -q app.py recipes.py && node --check static/recipes.js && docker compose config --quiet"
+[tasks.issues]
+run = "bd ready"
+[tasks.backup]
+run = '''
+set -eu
+mkdir -p backups
+stamp=$(date +%Y%m%d-%H%M%S)
+docker compose stop pantry
+trap 'docker compose start pantry' EXIT
+docker compose cp pantry:/data/pantry.db "backups/pantry-$stamp.db"
+'''
