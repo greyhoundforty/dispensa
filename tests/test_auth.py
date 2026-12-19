@@ -1,3 +1,4 @@
+import re
 import unittest
 
 from support import ServerCase, sql
@@ -18,7 +19,15 @@ class AuthTests(ServerCase):
     RESET = False
 
     def test_every_api_route_needs_a_cookie(self):
-        for method, path in PROTECTED:
+        routes = set(PROTECTED)
+        examples = {'day': '2030-01-01', 'slot': 'dinner'}
+        # Exercise new API operations too, even before they get dedicated fixtures.
+        for path, operations in self.api('GET', '/openapi.json', token=None).json['paths'].items():
+            if path.startswith('/api/') and path != '/api/login':
+                path = re.sub(r'\{([^}]+)\}', lambda m: examples.get(m[1], '1'), path)
+                for method in operations.keys() & {'get', 'post', 'put', 'patch', 'delete', 'head', 'options'}:
+                    routes.add((method.upper(), path))
+        for method, path in sorted(routes):
             with self.subTest(method=method, path=path):
                 self.assertEqual(self.api(method, path, token=None).status, 401)
 

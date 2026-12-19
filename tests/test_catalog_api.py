@@ -141,25 +141,27 @@ class CheckoutTests(ServerCase):
 
     def test_done_items_move_to_history(self):
         bought = self.add_item('Milk', quantity=2, store_id=1)
+        second = self.add_item('Eggs', store_id=1)
+        self.mark(second)
         kept = self.add_item('Bread', store_id=1)
         elsewhere = self.add_item('Rice', store_id=2)
         self.mark(bought)
         self.mark(elsewhere, store_id=2)
         r = self.api('POST', '/api/checkout/1')
-        self.assertEqual((r.status, r.json), (200, {'count': 1}))
+        self.assertEqual((r.status, r.json), (200, {'count': 2}))
         s = self.state()
         self.assertEqual(sorted(g['id'] for g in s['groceries']), sorted([kept, elsewhere]))
-        self.assertEqual(len(s['history']), 1)
-        h = s['history'][0]
+        self.assertCountEqual([h['name'] for h in s['history']], ['Milk', 'Eggs'])
+        h = next(h for h in s['history'] if h['name'] == 'Milk')
         self.assertEqual((h['name'], h['store'], h['store_id'], h['quantity'], h['purchased_at']),
                          ('Milk', 'Harris Teeter', 1, 2, TODAY))
 
     def test_checkout_moves_next_trip_by_cadence(self):
         self.mark(self.add_item('Milk', store_id=1))
-        self.api('PUT', '/api/stores/1', store_body(name='Harris Teeter', cadence=7, next_trip='2020-01-01'))
+        self.api('PUT', '/api/stores/1', store_body(name='Harris Teeter', cadence=11, next_trip='2020-01-01'))
         self.api('POST', '/api/checkout/1')
         store = next(s for s in self.state()['stores'] if s['id'] == 1)
-        self.assertEqual(store['next_trip'], str(date.today() + timedelta(days=7)))
+        self.assertEqual(store['next_trip'], str(date.today() + timedelta(days=11)))
 
     def test_checkout_without_done_items_changes_nothing(self):
         self.add_item('Milk', store_id=1)

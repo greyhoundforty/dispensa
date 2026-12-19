@@ -31,8 +31,9 @@ class MealPlanTests(ServerCase):
 
     def test_second_put_replaces_the_slot(self):
         first, second = self.recipe('A'), self.recipe('B')
-        self.plan(day(0), 'lunch', first)
-        self.plan(day(0), 'lunch', second, servings=5)
+        self.assertEqual(self.plan(day(0), 'lunch', first).status, 200)
+        self.assertEqual(self.week()[0]['recipe_id'], first)
+        self.assertEqual(self.plan(day(0), 'lunch', second, servings=5).status, 200)
         self.assertEqual(self.week(), [dict(day=day(0), slot='lunch', recipe_id=second, servings=5)])
         self.assertEqual(self.sql('SELECT count(*) FROM meal_plans'), [(1,)])
 
@@ -63,7 +64,7 @@ class MealPlanTests(ServerCase):
     def test_get_returns_seven_days_from_start(self):
         rid = self.recipe()
         for offset in (-1, 0, 3, 6, 7):
-            self.plan(day(offset), 'dinner', rid)
+            self.assertEqual(self.plan(day(offset), 'dinner', rid).status, 200)
         self.assertEqual([p['day'] for p in self.week()], [day(0), day(3), day(6)])
 
     def test_get_needs_a_valid_start(self):
@@ -73,13 +74,14 @@ class MealPlanTests(ServerCase):
     def test_get_orders_by_day(self):
         rid = self.recipe()
         for offset in (5, 1, 3):
-            self.plan(day(offset), 'dinner', rid)
+            self.assertEqual(self.plan(day(offset), 'dinner', rid).status, 200)
         self.assertEqual([p['day'] for p in self.week()], [day(1), day(3), day(5)])
 
     def test_delete_clears_the_slot_only(self):
         rid = self.recipe()
         self.plan(day(0), 'dinner', rid)
         self.plan(day(0), 'lunch', rid)
+        self.assertEqual(len(self.week()), 2)
         r = self.api('DELETE', f'/api/meal-plans/{day(0)}/dinner')
         self.assertEqual((r.status, r.json), (200, {'ok': True}))
         self.assertEqual([p['slot'] for p in self.week()], ['lunch'])
@@ -90,6 +92,7 @@ class MealPlanTests(ServerCase):
         self.plan(day(0), 'dinner', drop)
         self.plan(day(1), 'dinner', drop)
         self.plan(day(2), 'dinner', keep)
+        self.assertEqual(len(self.week()), 3)
         self.assertEqual(self.api('DELETE', f'/api/recipes/{drop}').status, 200)
         self.assertEqual([(p['day'], p['recipe_id']) for p in self.week()], [(day(2), keep)])
         self.assertEqual(self.sql('SELECT count(*) FROM meal_plans'), [(1,)])
@@ -122,7 +125,9 @@ class MealPlanShoppingTests(ServerCase):
         self.plan(day(7), 'dinner', pancakes, 400)     # outside the week
         r = self.api('POST', f'/api/meal-plans/shop?start={START}')
         self.assertEqual((r.status, r.json), (200, {'count': 2}))
-        lines = {g['item_id']: g['quantity'] for g in self.state()['groceries']}
+        groceries = self.state()['groceries']
+        self.assertEqual(len(groceries), r.json['count'])
+        lines = {g['item_id']: g['quantity'] for g in groceries}
         self.assertEqual(lines, {flour: 4, egg: 1})  # ceil(1000/250), ceil(4/6)
 
     def test_empty_week_adds_nothing(self):

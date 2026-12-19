@@ -7,7 +7,7 @@ system temp directory, which keeps data/pantry.db and the Docker volume safe.
 import json
 import os
 import re
-import shutil
+from contextlib import contextmanager
 import sqlite3
 import subprocess
 import sys
@@ -23,11 +23,24 @@ PASSWORD = 'test'
 _opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
+_test_dirs = set()
+
+
+@contextmanager
+def disposable_directory():
+    with tempfile.TemporaryDirectory(prefix='pantry-test-') as tmp:
+        root = Path(tmp).resolve()
+        _test_dirs.add(root)
+        try:
+            yield root
+        finally:
+            _test_dirs.remove(root)
+
+
 def assert_disposable(db_path):
     path = Path(db_path).resolve()
-    temp = Path(tempfile.gettempdir()).resolve()
-    if temp not in path.parents or REPO in path.parents:
-        raise RuntimeError(f'Refusing to use {path}: tests may only use a database in {temp}')
+    if path.parent not in _test_dirs or REPO in path.parents:
+        raise RuntimeError(f'Refusing to use {path}: expected a database in a live test directory')
 
 
 class Response:
@@ -137,8 +150,7 @@ class ServerCase(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.tmp = Path(tempfile.mkdtemp(prefix='pantry-test-'))
-        cls.addClassCleanup(shutil.rmtree, cls.tmp, True)
+        cls.tmp = cls.enterClassContext(disposable_directory())
         cls.db_path = str(cls.tmp / 'test.db')
         cls.server = AppServer(cls.db_path, cls.PASSWORD)
         cls.addClassCleanup(cls.server.stop)

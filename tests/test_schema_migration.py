@@ -4,32 +4,32 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from support import AppServer, REPO, assert_disposable, sql
+from support import AppServer, REPO, assert_disposable, disposable_directory, sql
 
 TABLES = ['stores', 'catalog', 'groceries', 'history', 'sessions', 'recipes', 'meal_plans']
 
 # Expected schema: (column, NOT NULL) in order, unique column sets, and foreign keys
 # as (column, table, referenced column, on delete).
 EXPECTED = {
-    'stores': dict(columns=[('id', False), ('name', True), ('cadence', True), ('next_trip', True),
+    'stores': dict(primary=('id',), columns=[('id', False), ('name', True), ('cadence', True), ('next_trip', True),
                             ('aisles', True)],
                    unique={('name',)}, fks=set()),
-    'catalog': dict(columns=[('id', False), ('name', True), ('category', True), ('store_id', False),
+    'catalog': dict(primary=('id',), columns=[('id', False), ('name', True), ('category', True), ('store_id', False),
                              ('package_size', True), ('unit', True)],
                     unique={('name',)}, fks={('store_id', 'stores', 'id', 'NO ACTION')}),
-    'groceries': dict(columns=[('id', False), ('item_id', True), ('store_id', False), ('quantity', True),
+    'groceries': dict(primary=('id',), columns=[('id', False), ('item_id', True), ('store_id', False), ('quantity', True),
                                ('done', False), ('package_size', True), ('unit', True)],
                       unique=set(), fks={('item_id', 'catalog', 'id', 'NO ACTION'),
                                          ('store_id', 'stores', 'id', 'NO ACTION')}),
-    'history': dict(columns=[('id', False), ('item_id', False), ('store_id', False), ('quantity', False),
+    'history': dict(primary=('id',), columns=[('id', False), ('item_id', False), ('store_id', False), ('quantity', False),
                              ('package_size', False), ('unit', False), ('purchased_at', False)],
                     unique=set(), fks={('item_id', 'catalog', 'id', 'NO ACTION'),
                                        ('store_id', 'stores', 'id', 'NO ACTION')}),
-    'sessions': dict(columns=[('token', False)], unique={('token',)}, fks=set()),
-    'recipes': dict(columns=[('id', False), ('name', True), ('servings', True), ('instructions', True),
+    'sessions': dict(primary=('token',), columns=[('token', False)], unique={('token',)}, fks=set()),
+    'recipes': dict(primary=('id',), columns=[('id', False), ('name', True), ('servings', True), ('instructions', True),
                              ('source_url', False), ('ingredients', True)],
                     unique=set(), fks=set()),
-    'meal_plans': dict(columns=[('day', True), ('slot', True), ('recipe_id', True), ('servings', True)],
+    'meal_plans': dict(primary=('day', 'slot'), columns=[('day', True), ('slot', True), ('recipe_id', True), ('servings', True)],
                        unique={('day', 'slot')}, fks={('recipe_id', 'recipes', 'id', 'CASCADE')}),
 }
 
@@ -68,8 +68,12 @@ def schema_of(path):
             for _, index, is_unique, *_ in c.execute(f'PRAGMA index_list({t})').fetchall():
                 if is_unique:
                     unique.add(tuple(r[2] for r in c.execute(f'PRAGMA index_info({index})')))
+            columns = c.execute(f'PRAGMA table_info({t})').fetchall()
+            # SQLite does not create a separate index for INTEGER PRIMARY KEY.
+            primary = sorted((r[5], r[1]) for r in columns if r[5])
             found[t] = dict(
-                columns=[(r[1], bool(r[3])) for r in c.execute(f'PRAGMA table_info({t})')],
+                primary=tuple(name for _, name in primary),
+                columns=[(r[1], bool(r[3])) for r in columns],
                 unique=unique,
                 fks={(r[3], r[2], r[4], r[6]) for r in c.execute(f'PRAGMA foreign_key_list({t})')})
         return found
@@ -99,8 +103,7 @@ def ddl(path, tables):
 
 class TempDbCase(unittest.TestCase):
     def setUp(self):
-        self.tmp = Path(tempfile.mkdtemp(prefix='pantry-test-'))
-        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.tmp = self.enterContext(disposable_directory())
         self.db = str(self.tmp / 'test.db')
 
     def make_old_db(self):
@@ -130,6 +133,11 @@ class SchemaTests(TempDbCase):
             AppServer(REPO / 'unsafe-test.db')
 
 
+    def test_unrelated_temp_file_is_rejected(self):
+        with tempfile.TemporaryDirectory() as other:
+            with self.assertRaises(RuntimeError):
+                AppServer(Path(other) / 'test.db')
+
     def test_first_start_creates_exactly_the_expected_schema(self):
         self.run_app()
         found = schema_of(self.db)
@@ -147,8 +155,7 @@ class SchemaTests(TempDbCase):
         self.run_app()
         self.assertEqual([r[0] for r in sql(self.db, 'SELECT name FROM stores ORDER BY id')], SEEDS)
         for table in TABLES[1:]:
-            if table != 'sessions':
-                self.assertEqual(sql(self.db, f'SELECT count(*) FROM {table}'), [(0,)], table)
+            self.assertEqual(sql(self.db, f'SELECT count(*) FROM {table}'), [(0,)], table)
 
 
 class MigrationTests(TempDbCase):
@@ -231,13 +238,12 @@ class IdempotenceAndRollbackTests(TempDbCase):
         self.assertEqual(dump(self.db, OLD_TABLES), original)
 
         def check(server):
-            _, token = server.login()
-            state = server.request('GET', '/api/state', token=token).json
+            state = server.request('GET', '/api/state', token='old-session-token').json
             self.assertEqual([g['name'] for g in state['groceries']], ['Milk', 'Rice'])
             self.assertEqual(len(state['history']), 2)
         self.run_app(check)
         after = dump(self.db, OLD_TABLES)
-        for table in ('catalog', 'groceries', 'history'):
+        for table in ('catalog', 'groceries', 'history', 'sessions'):
             self.assertEqual(after[table], original[table], table)
         self.assertEqual(after['stores'][:2], original['stores'])
 

@@ -134,7 +134,9 @@ class RecipeShoppingTests(ServerCase):
                            dict(name='Sugar', quantity=100, unit='g', item_id=sugar)])
         r = self.api('POST', f'/api/recipes/{rid}/shop', dict(servings=4))  # double
         self.assertEqual((r.status, r.json), (200, {'count': 2}))
-        lines = {g['item_id']: g for g in self.state()['groceries']}
+        groceries = self.state()['groceries']
+        self.assertEqual(len(groceries), r.json['count'])
+        lines = {g['item_id']: g for g in groceries}
         self.assertEqual(lines[flour]['quantity'], ceil(600 / 250))  # 3
         self.assertEqual(lines[sugar]['quantity'], 1)
         self.assertEqual((lines[flour]['package_size'], lines[flour]['unit'], lines[flour]['done']), (250, 'g', 0))
@@ -148,11 +150,11 @@ class RecipeShoppingTests(ServerCase):
     def test_ingredients_sharing_an_item_make_one_line(self):
         flour = self.catalog('Flour', 250, 'g')
         rid = self.create([dict(name='Flour', quantity=300, unit='g', item_id=flour),
-                           dict(name='More flour', quantity=100, unit='g', item_id=flour)])
+                           dict(name='More flour', quantity=50, unit='g', item_id=flour)])
         r = self.api('POST', f'/api/recipes/{rid}/shop', dict(servings=4))
         self.assertEqual(r.json, {'count': 1})
         [line] = self.state()['groceries']
-        self.assertEqual(line['quantity'], ceil(800 / 250))  # 4
+        self.assertEqual(line['quantity'], ceil(700 / 250))  # 3, rounding each ingredient separately would give 4
 
     def test_line_uses_catalog_store_and_repeat_shopping_adds_another_line(self):
         flour = self.catalog('Flour', 250, 'g')
