@@ -143,9 +143,15 @@ docker compose start pantry
 
 Verify the backup exists and is readable before proceeding. Keep it outside version control. For a v0.1 to v0.2 upgrade, copy the updated `app.py`, `recipes.py`, `Dockerfile`, `static/index.html` and `static/recipes.js` into the existing project, preserving local configuration. Rebuild from the same directory with `docker compose up --build -d`. Check existing groceries, stores and history after launch. Never run `docker compose down -v` against the household deployment. Test schema changes and restore procedures on a disposable copy first.
 
+### Migration and rollback
+
+On startup v0.2 adds `recipes` and `meal_plans` if absent. Existing tables remain intact. To roll back, restore the prior application files and Dockerfile, keep the same Compose configuration, directory and volume, then run `docker compose up --build -d pantry`. The prior version ignores both added tables. Leave them in place to retain recipes and plans for a later upgrade. Generated shopping entries remain ordinary groceries. Restoring a pre-upgrade backup instead would discard subsequent household changes.
+
 ## Recipe and shopping behavior
 
 Recipes store ingredients, instructions, serving counts and an optional source URL. Ingredient quantities scale with servings and map to the grocery catalog. Preferred store and package size determine the shopping entry. For example, a recipe requiring four eggs can produce one 24-count package entry if that is the configured catalog package. The current calculation assumes no existing pantry inventory. Units must match; automatic conversion is not implemented. Repeated recipe additions may create duplicate grocery entries. Weekly meal planning aggregates ingredient requirements, but automatic URL extraction is not yet available.
+
+In **Recipes**, choose **New recipe**. Select a catalog item for each ingredient or leave it on automatic matching. Saving creates missing names under Other with a one-unit package and no preferred store. To set a different package size or store, add that name through Shopping with the desired defaults. Use **View** to scale a recipe without changing its saved servings. In **Meal plan**, choose a slot in the Monday–Sunday week and set its servings. **Add week to shopping** combines quantities by catalog item before rounding up to whole packages. Deleting a recipe also removes its planned meals.
 
 ## Roadmap
 

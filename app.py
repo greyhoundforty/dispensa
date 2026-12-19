@@ -1,3 +1,4 @@
+import recipes
 import os, sqlite3, secrets, hashlib, hmac
 from datetime import date, timedelta
 from contextlib import contextmanager
@@ -5,7 +6,7 @@ from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from pathlib import Path
-app=FastAPI(title='Pantry')
+app=FastAPI(title='Dispensa')
 DB=os.getenv('PANTRY_DB','data/pantry.db')
 Path(DB).parent.mkdir(parents=True,exist_ok=True)
 PASSWORD=os.getenv('PANTRY_PASSWORD','')
@@ -40,7 +41,7 @@ def logout(request:Request,response:Response):
 @app.get('/api/state')
 def state():
  with db() as c:
-  return {k:[dict(r) for r in c.execute(q)] for k,q in {'stores':'SELECT * FROM stores','catalog':'SELECT * FROM catalog ORDER BY name','groceries':'SELECT g.*,i.name,i.category FROM groceries g JOIN catalog i ON i.id=g.item_id ORDER BY g.id','history':'SELECT h.*,i.name,s.name AS store FROM history h JOIN catalog i ON i.id=h.item_id LEFT JOIN stores s ON s.id=h.store_id ORDER BY h.id DESC LIMIT 200'}.items()}
+  return {'recipes':recipes.library(c)} | {k:[dict(r) for r in c.execute(q)] for k,q in {'stores':'SELECT * FROM stores','catalog':'SELECT * FROM catalog ORDER BY name','groceries':'SELECT g.*,i.name,i.category FROM groceries g JOIN catalog i ON i.id=g.item_id ORDER BY g.id','history':'SELECT h.*,i.name,s.name AS store FROM history h JOIN catalog i ON i.id=h.item_id LEFT JOIN stores s ON s.id=h.store_id ORDER BY h.id DESC LIMIT 200'}.items()}
 class Item(BaseModel):
  name:str=Field(min_length=1,max_length=150); category:str='Other'; store_id:int|None=None; quantity:float=Field(gt=0); package_size:float=Field(gt=0); unit:str='item'
 @app.post('/api/items')
@@ -77,4 +78,5 @@ def checkout(id:int):
    c.execute('DELETE FROM groceries WHERE id=?',(r['id'],))
   if rows and id: c.execute('UPDATE stores SET next_trip=date(?,\'+\'||cadence||\' days\') WHERE id=?',(str(date.today()),id))
  return {'count':len(rows)}
+recipes.register(app, db)
 app.mount('/',StaticFiles(directory=Path(__file__).parent/'static',html=True),name='static')
