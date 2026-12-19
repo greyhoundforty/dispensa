@@ -1,0 +1,15 @@
+{
+  "jobs": [
+    {
+      "id": "001-api-regression-tests",
+      "title": "Add automated API regression tests and database migration checks",
+      "bead": "dispensa-o6p",
+      "branch": "factory/001-api-regression-tests",
+      "stage": "build",
+      "round": 0,
+      "reviews": {},
+      "past": [],
+      "decision": null
+    }
+  ]
+}

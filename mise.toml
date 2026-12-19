@@ -16,7 +16,12 @@ run = "docker compose up --build -d"
 run = "docker compose stop"
 [tasks.logs]
 run = "docker compose logs -f pantry"
+[tasks.test]
+description = "Run API and migration tests on disposable SQLite databases"
+run = "python -m unittest discover -s tests"
+
 [tasks.check]
+depends = ["test"]
 run = "python -m compileall -q app.py recipes.py && node --check static/recipes.js && docker compose config --quiet"
 [tasks.issues]
 run = "bd ready"
