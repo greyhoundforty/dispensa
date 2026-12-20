@@ -89,10 +89,16 @@ def shop(c, meals):
             totals[ing.item_id] += Fraction(str(ing.quantity)) * scale
     for key, amount in totals.items():
         item = items[key]
-        packages = ceil(amount / Fraction(str(item['package_size'])))
+        size = item['package_size']
+        if item['store_id'] is not None:
+            override = c.execute('SELECT package_size FROM catalog_store_sizes WHERE item_id=? AND store_id=?',
+                                 (key, item['store_id'])).fetchone()
+            if override:
+                size = override['package_size']
+        packages = ceil(amount / Fraction(str(size)))
         c.execute("""INSERT INTO groceries(item_id, store_id, quantity, package_size, unit)
                      VALUES (?,?,?,?,?)""",
-                  (key, item['store_id'], packages, item['package_size'], item['unit']))
+                  (key, item['store_id'], packages, size, item['unit']))
     return {'count': len(totals)}
 
 
