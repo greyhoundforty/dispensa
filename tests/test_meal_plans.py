@@ -130,6 +130,25 @@ class MealPlanShoppingTests(ServerCase):
         lines = {g['item_id']: g['quantity'] for g in groceries}
         self.assertEqual(lines, {flour: 4, egg: 1})  # ceil(1000/250), ceil(4/6)
 
+    def test_recipe_then_week_makes_one_line(self):
+        flour = self.catalog('Flour', 250, 'g')
+        self.sql('UPDATE catalog SET store_id=2 WHERE id=?', (flour,))
+        rid = self.recipe('R', 2, [dict(name='Flour', quantity=100, unit='g', item_id=flour)])
+        self.plan(day(0), 'dinner', rid, 2)
+        self.assertEqual(self.api('POST', f'/api/recipes/{rid}/shop', dict(servings=2)).json, {'count': 1})
+        r = self.api('POST', f'/api/meal-plans/shop?start={START}')
+        self.assertEqual((r.status, r.json), (200, {'count': 1}))
+        self.assertEqual([(g['item_id'], g['store_id'], g['package_size'], g['quantity'])
+                          for g in self.state()['groceries']], [(flour, 2, 250, 2)])
+
+    def test_shopping_the_week_twice_doubles_the_packages(self):
+        flour = self.catalog('Flour', 250, 'g')
+        rid = self.recipe('R', 2, [dict(name='Flour', quantity=300, unit='g', item_id=flour)])
+        self.plan(day(0), 'dinner', rid, 2)
+        for _ in range(2):
+            self.api('POST', f'/api/meal-plans/shop?start={START}')
+        self.assertEqual([g['quantity'] for g in self.state()['groceries']], [4])  # 2 packages each time
+
     def test_empty_week_adds_nothing(self):
         flour = self.catalog('Flour', 250, 'g')
         rid = self.recipe('R', 1, [dict(name='Flour', quantity=1, unit='g', item_id=flour)])

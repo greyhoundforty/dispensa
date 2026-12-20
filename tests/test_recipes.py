@@ -156,14 +156,96 @@ class RecipeShoppingTests(ServerCase):
         [line] = self.state()['groceries']
         self.assertEqual(line['quantity'], ceil(700 / 250))  # 3, rounding each ingredient separately would give 4
 
-    def test_line_uses_catalog_store_and_repeat_shopping_adds_another_line(self):
+    def flour(self):
         flour = self.catalog('Flour', 250, 'g')
         self.sql('UPDATE catalog SET store_id=2 WHERE id=?', (flour,))
+        return flour
+
+    def shop(self, rid, servings=2):
+        r = self.api('POST', f'/api/recipes/{rid}/shop', dict(servings=servings))
+        self.assertEqual((r.status, r.json), (200, {'count': 1}))
+
+    def lines(self):
+        return [(g['item_id'], g['store_id'], g['package_size'], g['quantity'], g['done'])
+                for g in self.state()['groceries']]
+
+    def test_repeat_shopping_adds_to_the_same_line(self):
+        flour = self.flour()
         rid = self.create([dict(name='Flour', quantity=100, unit='g', item_id=flour)])
         for _ in range(2):
-            self.api('POST', f'/api/recipes/{rid}/shop', dict(servings=2))
-        lines = self.state()['groceries']
-        self.assertEqual([(g['store_id'], g['quantity']) for g in lines], [(2, 1), (2, 1)])
+            self.shop(rid)
+        self.assertEqual(self.lines(), [(flour, 2, 250, 2, 0)])
+
+    def test_two_recipes_with_the_same_item_make_one_line(self):
+        flour = self.flour()
+        a = self.create([dict(name='Flour', quantity=100, unit='g', item_id=flour)])
+        b = self.create([dict(name='Flour', quantity=100, unit='g', item_id=flour)])
+        self.shop(a)
+        self.shop(b)
+        self.assertEqual(self.lines(), [(flour, 2, 250, 2, 0)])
+
+    def test_different_item_store_or_package_size_stay_separate(self):
+        flour = self.flour()
+        sugar = self.catalog('Sugar', 1000, 'g')
+        rid = self.create([dict(name='Flour', quantity=100, unit='g', item_id=flour)])
+        sid = self.create([dict(name='Sugar', quantity=100, unit='g', item_id=sugar)])
+        self.shop(rid)
+        self.shop(sid)
+        self.assertEqual(self.lines(), [(flour, 2, 250, 1, 0), (sugar, None, 1000, 1, 0)])
+        self.sql('UPDATE catalog SET store_id=1 WHERE id=?', (flour,))
+        self.shop(rid)
+        self.sql('UPDATE catalog SET package_size=500 WHERE id=?', (flour,))
+        self.shop(rid)
+        self.assertEqual(self.lines(), [(flour, 2, 250, 1, 0), (sugar, None, 1000, 1, 0),
+                                        (flour, 1, 250, 1, 0), (flour, 1, 500, 1, 0)])
+
+    def test_done_line_is_not_merged_into(self):
+        flour = self.flour()
+        rid = self.create([dict(name='Flour', quantity=100, unit='g', item_id=flour)])
+        self.shop(rid)
+        [(line_id,)] = self.sql('SELECT id FROM groceries')
+        r = self.api('PUT', f'/api/items/{line_id}',
+                     dict(store_id=2, quantity=1, done=True, package_size=250, unit='g'))
+        self.assertEqual(r.status, 200, r.raw)
+        self.shop(rid)
+        self.assertEqual(self.lines(), [(flour, 2, 250, 1, 1), (flour, 2, 250, 1, 0)])
+
+    def test_manual_open_line_takes_the_recipe_packages(self):
+        flour = self.flour()
+        self.add_item('Flour', quantity=3, package_size=250, unit='g', store_id=2)
+        before = self.state()['groceries'][0]
+        rid = self.create([dict(name='Flour', quantity=100, unit='g', item_id=flour)])
+        self.shop(rid)
+        [after] = self.state()['groceries']
+        self.assertEqual(after, before | dict(quantity=4))
+
+    def test_packages_go_to_the_lowest_id_when_lines_already_repeat(self):
+        flour = self.flour()
+        self.add_item('Flour', quantity=1, package_size=250, unit='g', store_id=2)
+        self.sql("""INSERT INTO groceries(item_id, store_id, quantity, package_size, unit)
+                    VALUES (?,2,5,250,'g')""", (flour,))
+        rid = self.create([dict(name='Flour', quantity=100, unit='g', item_id=flour)])
+        self.shop(rid)
+        self.assertEqual([(g['quantity']) for g in self.state()['groceries']], [2, 5])
+
+    def test_checkout_writes_the_merged_quantity_to_history(self):
+        flour = self.flour()
+        rid = self.create([dict(name='Flour', quantity=100, unit='g', item_id=flour)])
+        self.shop(rid)
+        self.shop(rid)
+        [(line_id,)] = self.sql('SELECT id FROM groceries')
+        self.api('PUT', f'/api/items/{line_id}',
+                 dict(store_id=2, quantity=2, done=True, package_size=250, unit='g'))
+        self.assertEqual(self.api('POST', '/api/checkout/2').status, 200)
+        self.assertEqual(self.sql('SELECT item_id, store_id, quantity, package_size, unit FROM history'),
+                         [(flour, 2, 2, 250, 'g')])
+        self.assertEqual(self.state()['groceries'], [])
+
+    def test_shop_routes_need_a_session(self):
+        rid = self.create([dict(name='Flour', quantity=1, unit='g')])
+        self.assertEqual(self.api('POST', f'/api/recipes/{rid}/shop', dict(servings=1), token=None).status, 401)
+        self.assertEqual(self.api('POST', f'/api/meal-plans/shop?start=2030-01-07', token=None).status, 401)
+        self.assertEqual(self.state()['groceries'], [])
 
     def test_shop_validates_servings(self):
         rid = self.create([dict(name='Flour', quantity=1, unit='g')])

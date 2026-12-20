@@ -21,7 +21,8 @@ Dispensa (Italian for pantry) is a self-hosted household grocery manager, recipe
 | Single household password and persistent SQLite | Available |
 | Installable web app | Initial manifest support; no offline writes |
 | Automatic recipe URL import | Planned |
-| Per-store package catalog and duplicate consolidation | Planned |
+| Per-store package catalog | Planned |
+| Consolidating repeated recipe additions into one open grocery line | Available |
 | Pantry inventory, unit conversions and smart restocking | Planned |
 
 Default stores are Harris Teeter (7 days), Walmart (14 days) and Sam’s Club (30 days). These are editable defaults, not confirmed household schedules. Monthly currently means 30 days, not a calendar-month recurrence. Initial trip dates are today; checkout advances the next trip relative to today. Aisle order is customizable by store. No sample groceries are inserted.
@@ -149,7 +150,7 @@ On startup v0.2 adds `recipes` and `meal_plans` if absent. Existing tables remai
 
 ## Recipe and shopping behavior
 
-Recipes store ingredients, instructions, serving counts and an optional source URL. Ingredient quantities scale with servings and map to the grocery catalog. Preferred store and package size determine the shopping entry. For example, a recipe requiring four eggs can produce one 24-count package entry if that is the configured catalog package. The current calculation assumes no existing pantry inventory. Units must match; automatic conversion is not implemented. Repeated recipe additions may create duplicate grocery entries. Weekly meal planning aggregates ingredient requirements, but automatic URL extraction is not yet available.
+Recipes store ingredients, instructions, serving counts and an optional source URL. Ingredient quantities scale with servings and map to the grocery catalog. Preferred store and package size determine the shopping entry. For example, a recipe requiring four eggs can produce one 24-count package entry if that is the configured catalog package. The current calculation assumes no existing pantry inventory. Units must match; automatic conversion is not implemented. Adding a recipe or a week to shopping adds its packages to the oldest open line with the same item, store, package size and unit, and starts a new line otherwise; lines already ticked as bought are never merged into. Packages are rounded up for each addition before they are added, so two small needs of the same item can buy more than one combined need would; edit the quantity if that is too much. Repeating an addition adds the need again. Weekly meal planning aggregates ingredient requirements, but automatic URL extraction is not yet available.
 
 In **Recipes**, choose **New recipe**. Select a catalog item for each ingredient or leave it on automatic matching. Saving creates missing names under Other with a one-unit package and no preferred store. To set a different package size or store, add that name through Shopping with the desired defaults. Use **View** to scale a recipe without changing its saved servings. In **Meal plan**, choose a slot in the Monday–Sunday week and set its servings. **Add week to shopping** combines quantities by catalog item before rounding up to whole packages. Deleting a recipe also removes its planned meals.
 

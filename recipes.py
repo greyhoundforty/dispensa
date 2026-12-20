@@ -96,9 +96,16 @@ def shop(c, meals):
             if override:
                 size = override['package_size']
         packages = ceil(amount / Fraction(str(size)))
-        c.execute("""INSERT INTO groceries(item_id, store_id, quantity, package_size, unit)
-                     VALUES (?,?,?,?,?)""",
-                  (key, item['store_id'], packages, size, item['unit']))
+        line = (key, item['store_id'], size, item['unit'])
+        # Add to the oldest open line for this item, store, package and unit, in one statement.
+        merged = c.execute("""UPDATE groceries SET quantity = quantity + ?
+                              WHERE id = (SELECT min(id) FROM groceries
+                                          WHERE done = 0 AND item_id = ? AND store_id IS ?
+                                          AND package_size = ? AND unit = ?)""",
+                           (packages, *line)).rowcount
+        if not merged:
+            c.execute("""INSERT INTO groceries(item_id, store_id, package_size, unit, quantity)
+                         VALUES (?,?,?,?,?)""", (*line, packages))
     return {'count': len(totals)}
 
 
