@@ -6,7 +6,7 @@ from pathlib import Path
 
 from support import AppServer, REPO, assert_disposable, disposable_directory, sql
 
-TABLES = ['stores', 'catalog', 'groceries', 'history', 'sessions', 'recipes', 'meal_plans']
+TABLES = ['stores', 'catalog', 'groceries', 'history', 'sessions', 'recipes', 'meal_plans', 'catalog_store_sizes']
 
 # Expected schema: (column, NOT NULL) in order, unique column sets, and foreign keys
 # as (column, table, referenced column, on delete).
@@ -29,6 +29,10 @@ EXPECTED = {
     'recipes': dict(primary=('id',), columns=[('id', False), ('name', True), ('servings', True), ('instructions', True),
                              ('source_url', False), ('ingredients', True)],
                     unique=set(), fks=set()),
+    'catalog_store_sizes': dict(primary=('item_id', 'store_id'),
+                                columns=[('item_id', True), ('store_id', True), ('package_size', True)],
+                                unique={('item_id', 'store_id')},
+                                fks={('item_id', 'catalog', 'id', 'CASCADE'), ('store_id', 'stores', 'id', 'CASCADE')}),
     'meal_plans': dict(primary=('day', 'slot'), columns=[('day', True), ('slot', True), ('recipe_id', True), ('servings', True)],
                        unique={('day', 'slot')}, fks={('recipe_id', 'recipes', 'id', 'CASCADE')}),
 }
@@ -204,6 +208,18 @@ class MigrationTests(TempDbCase):
             self.assertEqual(state['recipes'], [])
             self.assertEqual({s['name'] for s in state['stores']}, {'Walmart', 'Costco'} | set(SEEDS))
         self.run_app(check)
+
+
+    def test_dropped_store_sizes_table_is_recreated_empty_and_nothing_else_changes(self):
+        self.make_old_db()
+        self.run_app()
+        before = dump(self.db, [t for t in TABLES if t != 'catalog_store_sizes'])
+        sql(self.db, 'DROP TABLE catalog_store_sizes')
+        self.assertNotIn('catalog_store_sizes', schema_of(self.db))
+        self.run_app()
+        self.assertEqual(dump(self.db, [t for t in TABLES if t != 'catalog_store_sizes']), before)
+        self.assertEqual(sql(self.db, 'SELECT count(*) FROM catalog_store_sizes'), [(0,)])
+        self.assertEqual(schema_of(self.db)['catalog_store_sizes'], EXPECTED['catalog_store_sizes'])
 
 
 class IdempotenceAndRollbackTests(TempDbCase):

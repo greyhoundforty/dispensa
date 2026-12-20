@@ -160,7 +160,7 @@ class ServerCase(unittest.TestCase):
 
     def setUp(self):
         if self.RESET:
-            for table in ('meal_plans', 'recipes', 'groceries', 'history', 'catalog', 'stores'):
+            for table in ('catalog_store_sizes', 'meal_plans', 'recipes', 'groceries', 'history', 'catalog', 'stores'):
                 self.sql(f'DELETE FROM {table}')
             for row in self.seed_stores:
                 self.sql('INSERT INTO stores VALUES(?,?,?,?,?)', row)
