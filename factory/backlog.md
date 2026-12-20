@@ -6,8 +6,8 @@ One feature per line, written as you would type it after `/factory`. A trailing 
 Order: tests first (they help every later job), then the P1 features, then the P2 features. Restocking comes last because it builds on inventory and store package sizes.
 
 - [x] Add automated API regression tests and database migration checks (dispensa-o6p) (001-api-regression-tests)
-- [ ] Support store-specific package sizes (dispensa-9kd)
-- [ ] Consolidate duplicate recipe grocery requirements (dispensa-2kf)
+- [x] Support store-specific package sizes (dispensa-9kd) (002-store-package-sizes)
+- [x] Consolidate duplicate recipe grocery requirements (dispensa-2kf) (003-consolidate-recipe-groceries)
 - [ ] Import recipes from structured website metadata (dispensa-lsg)
 - [ ] Add CSV import for store staples and schedules (dispensa-wtl)
 - [ ] Add pantry inventory and ingredient unit conversions (dispensa-0de)

@@ -5,11 +5,48 @@
       "title": "Add automated API regression tests and database migration checks",
       "bead": "dispensa-o6p",
       "branch": "factory/001-api-regression-tests",
-      "stage": "build",
-      "round": 0,
-      "reviews": {},
+      "stage": "merged",
+      "round": 1,
+      "reviews": {
+        "security": "PASS",
+        "ux": "PASS",
+        "ui": "PASS",
+        "code": "PASS"
+      },
       "past": [],
-      "decision": null
+      "decision": "APPROVE"
+    },
+    {
+      "id": "002-store-package-sizes",
+      "title": "Support store-specific package sizes",
+      "bead": "dispensa-9kd",
+      "branch": "factory/002-store-package-sizes",
+      "stage": "merged",
+      "round": 1,
+      "reviews": {
+        "security": "PASS",
+        "ux": "PASS",
+        "ui": "PASS",
+        "code": "PASS"
+      },
+      "past": [],
+      "decision": "ESCALATE"
+    },
+    {
+      "id": "003-consolidate-recipe-groceries",
+      "title": "Consolidate duplicate recipe grocery requirements",
+      "bead": "dispensa-2kf",
+      "branch": "factory/003-consolidate-recipe-groceries",
+      "stage": "merged",
+      "round": 1,
+      "reviews": {
+        "security": "PASS",
+        "ux": "PASS",
+        "ui": "PASS",
+        "code": "PASS"
+      },
+      "past": [],
+      "decision": "APPROVE"
     }
   ]
 }
