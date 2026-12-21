@@ -55,9 +55,9 @@ class Response:
 class AppServer:
     """Runs `uvicorn app:app` against db_path and stops it again."""
 
-    def __init__(self, db_path, password=PASSWORD):
+    def __init__(self, db_path, password=PASSWORD, env=None):
         assert_disposable(db_path)
-        self.db_path, self.password = str(Path(db_path).resolve()), password
+        self.db_path, self.password, self.extra_env = str(Path(db_path).resolve()), password, env or {}
         self.proc = None
         self.port = None
         self.log = Path(self.db_path).with_suffix('.log')
@@ -70,7 +70,7 @@ class AppServer:
         assert_disposable(self.db_path)
         env = {k: v for k, v in os.environ.items()
                if not k.startswith(('PANTRY_', 'UVICORN_')) and k != 'WEB_CONCURRENCY'}
-        env.update(PANTRY_DB=self.db_path, PANTRY_PASSWORD=self.password, PYTHONDONTWRITEBYTECODE='1')
+        env.update(PANTRY_DB=self.db_path, PANTRY_PASSWORD=self.password, PYTHONDONTWRITEBYTECODE='1', **self.extra_env)
         # Let the OS allocate the port at bind time so concurrent runs cannot race.
         self.port = None
         with open(self.log, 'wb') as log:
@@ -147,12 +147,13 @@ class ServerCase(unittest.TestCase):
     RESET is False. Logged-in sessions are kept."""
     RESET = True
     PASSWORD = PASSWORD
+    ENV = {}  # extra environment variables for the server process
 
     @classmethod
     def setUpClass(cls):
         cls.tmp = cls.enterClassContext(disposable_directory())
         cls.db_path = str(cls.tmp / 'test.db')
-        cls.server = AppServer(cls.db_path, cls.PASSWORD)
+        cls.server = AppServer(cls.db_path, cls.PASSWORD, cls.ENV)
         cls.addClassCleanup(cls.server.stop)
         cls.server.start()
         _, cls.token = cls.server.login()
