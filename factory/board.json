@@ -47,6 +47,29 @@
       },
       "past": [],
       "decision": "APPROVE"
+    },
+    {
+      "id": "004-recipe-url-import",
+      "title": "Import recipes from structured website metadata",
+      "bead": "dispensa-lsg",
+      "branch": "factory/004-recipe-url-import",
+      "stage": "merged",
+      "round": 2,
+      "reviews": {
+        "security": "PASS",
+        "ux": "PASS",
+        "ui": "PASS",
+        "code": "PASS"
+      },
+      "past": [
+        {
+          "security": "PASS",
+          "ux": "PASS",
+          "ui": "PASS",
+          "code": "CHANGES"
+        }
+      ],
+      "decision": "APPROVE"
     }
   ]
 }
