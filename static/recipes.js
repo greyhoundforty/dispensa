@@ -5,6 +5,7 @@ const recipeById = id => state.recipes.find(r => r.id === id)
 
 function recipeView() {
   root.innerHTML += `<section><div class="row"><h2 class="grow">Recipes</h2>
+    <button onclick="importRecipe()">Import from URL</button>
     <button class="primary" onclick="editRecipe()">New recipe</button></div>
     <label>Search by recipe or ingredient<input type="search" value="${esc(searchText)}"
       oninput="searchText=this.value; listRecipes()"></label><div id="library"></div></section>`
@@ -76,8 +77,30 @@ function ingredientRow(i = {}) {
   editor.querySelector('#ingredients').append(row)
 }
 
-function editRecipe(id) {
-  const r = recipeById(id) || {servings: 2, ingredients: [{}]}
+function importRecipe() {
+  editor.innerHTML = `<form><h2>Import recipe from URL</h2>
+    <label>Recipe web address<input type="url" name="url" required placeholder="https://"></label>
+    <p role="alert"></p><div class="row"><button class="primary">Import</button>${cancelButton}</div></form>`
+  const form = editor.querySelector('form')
+  form.onsubmit = e => {
+    e.preventDefault()
+    const button = form.querySelector('.primary')
+    button.disabled = true
+    button.textContent = 'Importing…'
+    run(async () => {
+      try {
+        editRecipe(undefined, await api('recipes/import', 'POST', {url: form.url.value.trim()}))
+      } finally {
+        button.disabled = false
+        button.textContent = 'Import'
+      }
+    })
+  }
+  if (!editor.open) editor.showModal()
+}
+
+function editRecipe(id, draft) {
+  const r = draft || recipeById(id) || {servings: 2, ingredients: [{}]}
   editor.innerHTML = `<form><h2>${id ? 'Edit' : 'New'} recipe</h2>
     <div class="row"><label>Name<input required maxlength="150" name="title" value="${esc(r.name)}"></label>${portions(r.servings)}</div>
     <label>Source URL (optional)<input type="url" name="source" value="${esc(r.source_url)}"></label>
@@ -86,7 +109,8 @@ function editRecipe(id) {
     <label>Instructions<textarea rows="4" name="steps">${esc(r.instructions)}</textarea></label>
     <p role="alert"></p><div class="row"><button class="primary">Save</button>${cancelButton}
     ${id ? `<button type="button" onclick="if(confirm('Delete this recipe and all its planned meals?')) run(()=>saveChanges('recipes/${id}','DELETE'))">Delete</button>` : ''}</div></form>`
-  r.ingredients.forEach(ingredientRow)
+  const rows = r.ingredients.length ? r.ingredients : [{}]
+  rows.forEach(ingredientRow)
   editor.querySelector('form').onsubmit = e => {
     e.preventDefault()
     const f = new FormData(e.target)
@@ -99,7 +123,7 @@ function editRecipe(id) {
       instructions:f.get('steps'), ingredients
     }))
   }
-  editor.showModal()
+  if (!editor.open) editor.showModal()
 }
 
 // Work in local calendar days across daylight saving changes.
