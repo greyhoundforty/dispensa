@@ -258,6 +258,18 @@ class RecipeImportTests(ImportCase):
         self.assertEqual(self.import_url(self.fixtures.url('/drip')).status, 504)
         self.assertLess(time.monotonic() - started, 7)
 
+    def test_times_out_sites_that_drip_headers(self):  # AC8
+        def drip(h):
+            h.wfile.write(b'HTTP/1.1 200 OK\r\n')
+            for n in range(14):
+                h.wfile.write(f'X-A{n}: b\r\n'.encode())
+                h.wfile.flush()
+                time.sleep(0.5)
+        self.fixtures.routes['/headers'] = drip
+        started = time.monotonic()
+        self.assertEqual(self.import_url(self.fixtures.url('/headers')).status, 504)
+        self.assertLess(time.monotonic() - started, 7)
+
     def test_rejects_other_content_types(self):  # AC8
         for kind in ('image/png', 'text/plain', 'application/pdf'):
             with self.subTest(kind=kind):
@@ -306,9 +318,9 @@ class AddressGuardTests(unittest.TestCase):
     def getaddrinfo(self, host, port, *args, **kwargs):
         return [(socket.AF_INET, socket.SOCK_STREAM, 6, '', (self.NAMES.get(host, host), port))]
 
-    def dial(self, ips, port, timeout):
+    def dial(self, ips, port, deadline):
         self.dialled.append(ips)
-        return socket.create_connection(('127.0.0.1', self.fixtures.port), timeout)
+        return socket.create_connection(('127.0.0.1', self.fixtures.port), deadline - time.monotonic())
 
     def fetch(self, url):
         with self.assertRaises(HTTPException) as caught:

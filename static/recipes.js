@@ -85,11 +85,16 @@ function importRecipe() {
   form.onsubmit = e => {
     e.preventDefault()
     const button = form.querySelector('.primary')
+    form.querySelector('[role=alert]').textContent = ''
     button.disabled = true
     button.textContent = 'Importing…'
     run(async () => {
       try {
-        editRecipe(undefined, await api('recipes/import', 'POST', {url: form.url.value.trim()}))
+        const draft = await api('recipes/import', 'POST', {url: form.url.value.trim()}).catch(e => {
+          throw Error(e.message.includes('schema.org') ? "That page doesn't have a recipe we can read. Add the recipe by hand with New recipe." : e.message)
+        })
+        editRecipe(undefined, draft)
+        editor.querySelector('[role=alert]').textContent = 'Imported from the web. Check the amounts and units, then save.'
       } finally {
         button.disabled = false
         button.textContent = 'Import'

@@ -5,6 +5,7 @@ import json
 import os
 import re
 import socket
+import threading
 import time
 from collections import defaultdict, deque
 from datetime import date, timedelta
@@ -129,12 +130,15 @@ PAGE_TYPES = {'text/html', 'application/xhtml+xml', 'application/json', 'applica
 NO_RECIPE = 'No schema.org Recipe metadata found'
 
 
-def dial(ips, port, timeout):
-    """Connect to one of the already validated addresses, never to a name."""
+def dial(ips, port, deadline):
+    """Connect to one of the already validated addresses, never to a name. Each try gets the time left."""
     error = OSError('No address to connect to')
     for ip in ips:
+        left = deadline - time.monotonic()
+        if left <= 0:
+            raise TimeoutError
         try:
-            return socket.create_connection((ip, port), timeout)
+            return socket.create_connection((ip, port), left)
         except TimeoutError:
             raise
         except OSError as e:
@@ -142,23 +146,47 @@ def dial(ips, port, timeout):
     raise error
 
 
-class PageConnection(http.client.HTTPConnection):
-    def __init__(self, host, port, ips, timeout):
-        super().__init__(host, port, timeout=timeout)
-        self.ips = ips
+class Abortable:
+    """Lets a timer thread cut the connection at the deadline, whatever the main thread is waiting on.
+
+    http.client times each socket read separately, so a server dripping header bytes would never trip the
+    socket timeout. Shutting the socket down makes the blocked read return at once.
+    """
+    aborted = False
+    live = None  # http.client drops self.sock once a response ends the connection, so keep our own reference
+
+    def abort(self):
+        self.aborted = True
+        if self.live is not None:
+            try:
+                self.live.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+
+
+class PageConnection(Abortable, http.client.HTTPConnection):
+    def __init__(self, host, port, ips, deadline):
+        super().__init__(host, port)
+        self.ips, self.deadline = ips, deadline
 
     def connect(self):
-        self.sock = dial(self.ips, self.port, self.timeout)
+        self.sock = self.live = dial(self.ips, self.port, self.deadline)
+        if self.aborted:
+            raise TimeoutError
 
 
-class SecurePageConnection(http.client.HTTPSConnection):
-    def __init__(self, host, port, ips, timeout):
-        super().__init__(host, port, timeout=timeout)
-        self.ips = ips
+class SecurePageConnection(Abortable, http.client.HTTPSConnection):
+    def __init__(self, host, port, ips, deadline):
+        super().__init__(host, port)
+        self.ips, self.deadline = ips, deadline
 
     def connect(self):
-        sock = dial(self.ips, self.port, self.timeout)
-        self.sock = self._context.wrap_socket(sock, server_hostname=self.host)
+        sock = dial(self.ips, self.port, self.deadline)
+        self.sock = self.live = self._context.wrap_socket(sock, server_hostname=self.host, do_handshake_on_connect=False)
+        if self.aborted:
+            raise TimeoutError
+        self.sock.settimeout(max(self.deadline - time.monotonic(), 0.001))
+        self.sock.do_handshake()  # the timer can interrupt this, so it is covered by the deadline too
 
 
 def is_public(ip):
@@ -214,15 +242,22 @@ def fetch_page(url):
             raise HTTPException(422, 'Enter a web address starting with http:// or https://')
         https = parts.scheme == 'https'
         port = port or (443 if https else 80)
-        ips = resolve(parts.hostname, port)
+        ips = resolve(parts.hostname, port)  # getaddrinfo has no timeout, so a slow resolver is not cut off
         left = deadline - time.monotonic()
-        conn = (SecurePageConnection if https else PageConnection)(parts.hostname, port, ips, max(left, 0.001))
+        if left <= 0:
+            raise HTTPException(504, 'The website took too long to respond')
+        conn = (SecurePageConnection if https else PageConnection)(parts.hostname, port, ips, deadline)
+        timer = threading.Timer(left, conn.abort)  # one deadline for connect, headers and body
+        timer.daemon = True
+        timer.start()
         try:
             conn.request('GET', (parts.path or '/') + ('?' + parts.query if parts.query else ''), headers={
                 'User-Agent': 'Dispensa recipe import', 'Accept': 'text/html,application/json;q=0.9',
                 'Accept-Encoding': 'identity'})
             sock = conn.sock  # getresponse() drops conn.sock when the server closes the connection
             resp = conn.getresponse()
+            if conn.aborted:  # a cut connection reads as the end of the headers
+                raise TimeoutError
             if resp.status in (301, 302, 303, 307, 308) and resp.getheader('Location'):
                 url = urljoin(url, resp.getheader('Location').strip())
                 continue
@@ -232,6 +267,8 @@ def fetch_page(url):
             if kind not in PAGE_TYPES:
                 raise HTTPException(422, 'That address is not a web page or JSON document')
             body = read_page(sock, resp, deadline)
+            if conn.aborted:  # the timer cut the connection, so the body may be truncated
+                raise TimeoutError
             try:
                 text = body.decode(resp.headers.get_content_charset() or 'utf-8', 'replace')
             except LookupError:
@@ -240,8 +277,11 @@ def fetch_page(url):
         except TimeoutError:
             raise HTTPException(504, 'The website took too long to respond') from None
         except (OSError, http.client.HTTPException):
+            if conn.aborted or time.monotonic() >= deadline:
+                raise HTTPException(504, 'The website took too long to respond') from None
             raise HTTPException(502, 'Could not fetch that web page') from None
         finally:
+            timer.cancel()
             conn.close()
     raise HTTPException(422, 'Too many redirects')
 
